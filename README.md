@@ -1,233 +1,440 @@
-# 🛡️ Maverick Infrastructure Automation
+# 🛡️ Infrastructure Automation Toolkit
 
 <p align="center">
-  <b>Safe and transparent automation for repetitive Microsoft infrastructure operations.</b>
+  <b>Transparent and controlled automation for Microsoft infrastructure operations.</b>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/PowerShell-Readable-blue?logo=powershell" />
+  <img src="https://img.shields.io/badge/Version-2.0.0-blue" />
+  <img src="https://img.shields.io/badge/PowerShell-5.1-blue?logo=powershell" />
   <img src="https://img.shields.io/badge/Focus-Microsoft%20Infrastructure-0078D4?logo=microsoft" />
-  <img src="https://img.shields.io/badge/Status-Active-success" />
-  <img src="https://img.shields.io/badge/License-MIT-green" />
+  <img src="https://img.shields.io/badge/Status-Active%20Development-success" />
 </p>
 
 ---
 
 # 🚀 Overview
 
-**Maverick Infrastructure Automation** is a PowerShell-based toolkit designed to reduce repetitive manual tasks in Microsoft infrastructure environments while keeping all logic fully readable, administrator-friendly, and operationally safe.
+Infrastructure Automation Toolkit is a collection of readable PowerShell tools designed to simplify repetitive Microsoft infrastructure operations while maintaining administrator control, transparency and operational safety.
 
-It is built for environments where transparency and control matter:
+The flagship tool, **Certificate Operations Toolkit (COT)**, provides centralized certificate discovery, health assessment, deployment and verification across local and remote Microsoft infrastructure.
 
-- 📧 Microsoft Exchange
-- 🌐 IIS
-- 🔐 ADFS
-- 🛡️ Web Application Proxy / WAP
-- 🖥️ Remote Desktop Services / RDS
-- 🔑 Local RDP listener certificate handling
-- ☁️ Hybrid Microsoft environments
+Previously known as Maverick Infrastructure Automation, the project has evolved into a broader infrastructure management initiative.
 
-Unlike opaque executables or obfuscated scripts, Maverick keeps automation visible so administrators can review exactly what is being executed on production systems.
+## Supported Platforms
+
+- Microsoft Exchange
+- Internet Information Services (IIS)
+- Active Directory Federation Services (AD FS)
+- Web Application Proxy (WAP)
+- Remote Desktop Services (RDS)
+- Local RDP listener certificates
+- Hybrid Microsoft environments
+
+All automation remains visible and readable, allowing administrators to review exactly what is being executed.
+
+---
+
+# 🆕 Certificate Operations Toolkit v2.0
+
+Version 2.0 introduces a redesigned architecture focused on centralized certificate management.
+
+**Discover → Select → Deploy → Verify → Report**
+
+| Feature | Supported |
+|---|---|
+| Local server management | ✅ |
+| Multi-server discovery | ✅ |
+| Optional server inventory | ✅ |
+| Manual server selection | ✅ |
+| Shared or individual administrator credentials | ✅ |
+| Certificate expiration dashboard | ✅ |
+| Individual certificate and service selection | ✅ |
+| Multiple replacement PFX files | ✅ |
+| Reuse of installed certificates | ✅ |
+| Sequential deployment | ✅ |
+| Skip individual servers or services | ✅ |
+| AD FS farm-aware operations | ✅ |
+| WAP published application certificate renewal | ✅ |
+| Dedicated WAP trust recovery | ✅ |
+| Exchange SMTP STARTTLS certificate observation | ✅ |
+| Automatic post-deployment rediscovery | ✅ |
+| Before and after comparison | ✅ |
+| HTML and CSV reporting | ✅ |
+
+> Version 2.0 is currently a lab-validation release. Validate supported operations in your environment before production deployment.
 
 ---
 
 # ⚡ Quick Start
 
+Open Windows PowerShell 5.1 as Administrator.
+
+Review the script before executing it.
+
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force
-.\Maverick-Certificate-Toolkit.ps1
+.\Certificate-Operations-Toolkit-v2.0.0.ps1
 ```
 
-Place your `.pfx` or `.p12` certificate file in the same folder as the script before running.
+Place replacement `.pfx` or `.p12` files beside the script, or select them during the renewal workflow.
 
-Run the script directly on the server where the certificate is being renewed or replaced.
+A replacement certificate is not required when performing discovery or expiration auditing.
+
+## Read-Only Discovery
+
+```powershell
+.\Certificate-Operations-Toolkit-v2.0.0.ps1 -DiscoveryOnly
+```
+
+Discover certificates, inspect expiration dates and generate reports without changing certificate assignments.
+
+## Built-in Self-Test
+
+```powershell
+.\Certificate-Operations-Toolkit-v2.0.0.ps1 -SelfTest
+```
+
+Runs internal helper tests. This does not replace Windows role-specific testing.
 
 ---
 
-# ⭐ Why Maverick
+# 🖥️ Multi-Server Management
 
-| Principle | Meaning |
-|---|---|
-| 🔎 Transparent | Fully readable automation |
-| 🛡️ Safe | Designed with production safeguards |
-| 🧑‍💻 Admin-friendly | Built for real infrastructure admins |
-| ⚙️ Practical | Focused on real repetitive workloads |
-| 🚫 No hidden behavior | No obfuscation or forced telemetry |
+Manage multiple servers from a single administration machine using PowerShell Remoting.
 
----
-
-# ✅ Current Features
-
-## 🔐 Certificate Management Automation
-
-The current toolkit can safely automate certificate replacement for:
-
-| Platform | Supported |
-|---|---:|
-| IIS | ✅ |
-| Exchange | ✅ |
-| ADFS | ✅ |
-| WAP / Web Application Proxy | ✅ |
-| RDS deployment certificates | ✅ |
-| Local RDP-Tcp listener certificate | ✅ |
-
-## 🎨 Certificate Health Menu
-
-The toolkit now shows a quick role health dashboard during role selection.
-
-The menu can show the shortest certificate lifetime detected for each available role:
+Create an optional `servers.txt` file beside the toolkit.
 
 ```text
-==== Select Role ====
-1. IIS [194 days left]
-2. ADFS [Unavailable - Role not installed]
-3. WAP / Web Application Proxy [Unavailable - Role not installed]
-4. Exchange [Unavailable - run from Exchange Management Shell]
-5. Remote Desktop Services [194 days left]
+# Exchange
+EXCHANGE01.contoso.com
+EXCHANGE02.contoso.com
+
+# Federation
+ADFS01.contoso.com
+ADFS02.contoso.com
+
+# Web Application Proxy
+WAP01.contoso.com
+
+# Remote Desktop
+RDS01.contoso.com
 ```
 
-Color meaning:
+If the inventory file is not present, the toolkit offers manual server entry or local server management.
+
+## Authentication
+
+Supported authentication options include:
+
+- Current Windows credentials
+- Shared administrator credentials
+- Individual server credentials
+- Kerberos-based domain remoting
+- WinRM over HTTPS for appropriately configured DMZ servers
+
+Credentials and PFX passwords are not stored in inventory files or reports.
+
+The toolkit does not automatically enable WinRM, modify TrustedHosts or weaken remote authentication policies.
+
+---
+
+# 🎨 Certificate Health Dashboard
+
+Certificate discovery runs before deployment.
+
+The toolkit identifies supported server roles, installed certificates, configured assignments and available endpoint observations.
+
+Example discovery output:
+
+```text
+Server       Service                  Remaining
+-----------  -----------------------  ---------
+EXCHANGE01   IIS HTTPS 443              180 days
+EXCHANGE01   SMTP STARTTLS              180 days
+EXCHANGE01   Exchange Backend 444      Protected
+ADFS01       Federation SSL               5 days
+WAP01        Federation SSL               5 days
+WAP01        Published Applications      Expired
+RDS01        RD Gateway                  92 days
+```
+
+## Certificate Health Indicators
 
 | Color | Meaning |
 |---|---|
-| 🟢 Green | 30+ days remaining |
-| 🟡 Yellow | Less than 30 days remaining |
-| 🔴 Red | Less than 7 days remaining |
+| 🟢 Green | 30 or more days remaining |
+| 🟡 Yellow | 7–29 days remaining |
+| 🔴 Red | Expired or less than 7 days remaining |
+| ⚪ Gray | Enabled-only, protected or informational |
+| Unknown | Certificate usage or status could not be verified |
 
-When a role has multiple assigned certificates, Maverick shows the **shortest remaining lifetime** so the menu reflects the most urgent certificate risk.
+The toolkit distinguishes configured certificate assignments from certificates observed on actual endpoints where supported.
+
+---
+
+# 🔄 Certificate Renewal Workflow
+
+## 1. Discover
+
+Connect to selected servers and retrieve certificate information, validity dates, service assignments and available health information.
+
+## 2. Select
+
+Choose individual certificates or use expiration-based selection shortcuts:
+
+- EXPIRED
+- CRITICAL
+- WARNING
+- ALL
+
+Select or exclude individual services where supported.
+
+## 3. Choose Replacement
+
+Select a replacement PFX or a compatible certificate already installed on the target server.
+
+Validate certificate dates, private key availability, hostname coverage and certificate chain.
+
+## 4. Review
+
+Display the proposed deployment plan, including affected servers, services and certificate thumbprints.
+
+Shared infrastructure operations require additional scope validation.
+
+## 5. Deploy
+
+Execute approved operations sequentially.
+
+```text
+[Y] Apply operation
+[S] Skip service
+[N] Skip server
+[A] Apply remaining approved operations
+[Q] Stop deployment
+```
+
+## 6. Verify
+
+Perform fresh certificate discovery after deployment rather than relying solely on command completion.
+
+## 7. Report
+
+Generate deployment results and before/after certificate status reports.
+
+---
+
+# 🧩 Platform Capabilities
+
+## 🌐 IIS
+
+- Discover HTTPS bindings and certificate expiration dates
+- Select individual eligible HTTPS bindings
+- Validate hostname coverage
+- Renew ordinary HTTPS bindings on port 443
+- Protect Exchange Backend port 444
+- Avoid duplicate modifications to Exchange-managed bindings
+- Preserve existing certificates
+
+## 📧 Microsoft Exchange
+
+- Discover public, internal and enabled certificates
+- Inspect actual IIS certificate assignments
+- Distinguish enabled certificates from observed active usage
+- Detect explicit SMTP connector certificate configuration
+- Observe inbound SMTP STARTTLS certificates
+- Renew selected Exchange certificate assignments
+- Protect internal transport and Exchange Backend certificates
+- Preserve previous certificates for recovery
+
+Exchange may continue displaying old service assignments after successful renewal. The toolkit does not treat these flags alone as proof that an expired certificate is still active.
+
+SMTP observations are specific to the tested network route. Additional mail-flow and client validation may be required.
+
+## 🔐 AD FS
+
+- Automatically discover the exact federation service hostname
+- Discover multiple SSL bindings
+- Detect Service Communications certificates
+- Validate federation hostname coverage
+- Test federation metadata HTTPS connectivity
+- Support farm-aware deployment with membership safeguards
+- Verify certificate assignments after deployment
+
+AD FS token-signing and token-decrypting certificate renewal are outside the current automated scope.
+
+## 🛡️ Web Application Proxy
+
+- Discover federation SSL certificates
+- Detect individual published application certificates
+- Validate external application hostname coverage
+- Renew selected published application certificates
+- Validate AD FS connectivity
+- Detect configuration and trust failures
+- Provide a dedicated WAP trust recovery operation
+- Preserve application URLs, authentication settings and backend configuration
+
+Normal certificate renewal does not automatically rebuild healthy WAP trust.
+
+Successful trust recovery and HTTPS connectivity do not replace end-user authentication testing.
+
+## 🖥️ Remote Desktop Services
+
+- Discover RDS deployment certificate assignments
+- Detect Connection Broker configuration
+- Display expiration information for existing deployment roles
+- Renew supported existing certificate roles
+- Preserve old certificates
+
+Supported roles include:
+
+- RDWebAccess
+- RDRedirector
+- RDPublishing
+- RDGateway, where present
+
+RDS deployment changes currently require local execution on the Connection Broker.
+
+## 🔑 Local RDP Listener
+
+- Discover existing custom RDP-Tcp listener certificates
+- Display certificate thumbprint and expiration
+- Validate eligible replacement certificates
+- Preserve system and policy-managed certificates
+- Require appropriate private key permissions
+
+---
+
+# 📊 Reporting and Auditing
+
+The toolkit generates reports containing:
+
+- Server discovery results
+- Installed certificate inventory
+- Configured certificate assignments
+- Certificate expiration dates
+- Before and after comparisons
+- Successful operations
+- Skipped operations
+- Failed or partially completed operations
+- Remaining certificate risks
+
+Reports are generated under:
+
+```text
+%LOCALAPPDATA%\CertificateOperationsToolkit\Reports\
+```
+
+Supported formats include:
+
+- HTML
+- CSV
+- Console output
+
+The toolkit can also be used purely as a certificate auditing utility without performing renewal.
+
+Reports contain infrastructure metadata and should be handled according to organizational security policies.
 
 ---
 
 # 🆓 Free Wildcard Certificate Generation
 
-Maverick also includes a standalone PowerShell-based wildcard certificate generator using:
+The project also includes a standalone PowerShell-based wildcard certificate generation utility using:
 
 - Let's Encrypt
 - ACME protocol
 - Manual DNS-01 challenge validation
-- No opaque executables
-
-Generated Let's Encrypt certificates are valid for approximately **90 days / 3 months**.
+- PFX certificate export
 
 ## Supported Features
 
 | Feature | Supported |
-|---|---:|
-| Wildcard certificates (`*.domain.com`) | ✅ |
+|---|---|
+| Wildcard certificates | ✅ |
 | Manual DNS TXT validation | ✅ |
-| PFX export generation | ✅ |
+| PFX export | ✅ |
 | Custom PFX password | ✅ |
-| Transparent PowerShell workflow | ✅ |
-| DNS API automatic renewals | 🚧 Planned |
+| Readable PowerShell workflow | ✅ |
+| DNS API automatic renewal | 🚧 Planned |
 
 ## Example Workflow
 
-1. Run the wildcard generation script
-2. Enter the root domain
-3. Add the displayed DNS TXT records
-4. Confirm once DNS records are created
-5. Script validates ownership with Let's Encrypt
-6. Generated PFX is copied beside the script
-7. Use the PFX with the main Maverick Certificate Toolkit
+1. Run the wildcard certificate generation script.
+2. Enter the domain name.
+3. Create the requested DNS TXT records.
+4. Complete domain ownership validation.
+5. Generate and export the PFX certificate.
+6. Deploy the certificate using Certificate Operations Toolkit.
 
-## Notes
+Certificate validity depends on the certificate authority's current issuance policy.
 
-- Wildcard certificates require DNS validation and cannot use regular HTTP validation.
-- Manual DNS validation is ideal for environments behind WAFs, F5, reverse proxies, or blocked port 80 access.
-- Future versions may support automatic DNS provider integrations for unattended renewals.
+Wildcard certificates require DNS-based validation, making this approach useful in environments behind reverse proxies, load balancers and web application firewalls.
 
 ---
 
 # 🧠 Safety-Oriented Design
 
-Maverick was built with operational safety in mind.
+Infrastructure automation should reduce operational risk, not introduce unnecessary changes.
 
-Features include:
+The toolkit includes safeguards such as:
 
-- ✅ Readable PowerShell code
-- ✅ Detection before modification
-- ✅ Confirmation before apply
-- ✅ Existing certificate visibility
-- ✅ Certificate thumbprint and expiry verification
-- ✅ Colored certificate expiry health indicators
-- ✅ SAN coverage validation where appropriate
-- ✅ Safe IIS binding handling
-- ✅ Protection against modifying Exchange Backend port `444`
-- ✅ Reuse of already imported certificates
-- ✅ Administrator privilege awareness
-- ✅ Role detection and availability checks
-- ✅ Old certificates are not removed automatically
+- Discovery before modification
+- Explicit deployment approval
+- Certificate validity and hostname coverage checks
+- Private key validation
+- Certificate chain validation
+- Protected Exchange certificate handling
+- Farm and shared configuration awareness
+- Sequential deployment
+- Skip and stop controls
+- Post-deployment verification
+- Configuration reference reports
+- Preservation of previous certificates
+
+## What the Toolkit Does Not Automatically Change
+
+- DNS records or hosts files
+- Group Policy
+- Trusted Root certificates
+- TLS protocols or cipher suites
+- WAP authentication modes
+- Protected Exchange certificates
+- AD FS token-signing certificates
+- Existing certificates through automatic deletion
+
+The toolkit does not automatically reboot servers or restart running services.
+
+Native Microsoft management commands may nevertheless have service-level or infrastructure-wide effects.
 
 ---
 
-# 🧩 Current Capabilities
+# 📋 Requirements
 
-## 🌐 IIS
+- Windows PowerShell 5.1
+- Appropriate administrative permissions
+- Supported Microsoft server roles and management modules
+- Exchange Management Shell where required
+- Configured PowerShell Remoting for remote management
+- Network connectivity between the administration machine and target servers
+- Valid replacement certificates for renewal operations
 
-- Detect HTTPS bindings
-- Show certificate expiry beside detected bindings
-- Show menu health based on the shortest IIS certificate lifetime
-- Replace certificates on port `443` only
-- Skip Exchange Backend `444` automatically
-- Validate hostname coverage before apply
-- Run `iisreset` after assignment
-- Preserve old certificates
+DMZ and workgroup environments may require separately configured WinRM HTTPS connectivity.
 
-## 📧 Exchange
+---
 
-- Detect currently assigned public certificates
-- Show certificate expiry and assigned services
-- Show menu health based on the shortest assigned Exchange certificate lifetime
-- Validate SAN coverage against the certificate being replaced
-- Import and assign certificates to the same services
-- Preserve previous certificates
+# ⚠️ Current Limitations
 
-> Exchange operations should be run from the **Exchange Management Shell**.
+- Version 2.0 requires environment-specific lab validation.
+- Automatic rollback is not currently implemented.
+- Persistent deployment resume is not currently implemented.
+- RDS deployment renewal requires local Connection Broker execution.
+- Ambiguous or incomplete shared infrastructure configurations may block deployment.
+- SMTP certificate observations are specific to the tested route.
+- External application authentication must be verified independently.
+- Remote role management depends on server configuration, permissions and supported management cmdlets.
+- Reports provide configuration references rather than complete restorable backups.
 
-## 🔐 ADFS
-
-- Detect ADFS SSL certificate binding
-- Detect ADFS Service-Communications certificate
-- Show certificate expiry status
-- Replace Service-Communications certificate
-- Replace SSL certificate binding
-- Restart ADFS service safely
-- Preserve old certificates
-
-## 🛡️ Web Application Proxy / WAP
-
-- Detect current WAP SSL certificate
-- Show certificate expiry status
-- Replace WAP SSL certificate
-- Reinitialize WAP trust
-- Update local IIS `443` bindings where applicable
-- Restart WAP service safely
-- Preserve old certificates
-
-## 🖥️ Remote Desktop Services / RDS
-
-- Detect RDS deployment certificates using `Get-RDCertificate`
-- Support RD Connection Broker detection and local server fallback
-- Show RDS certificate expiry status
-- Show menu health based on the shortest RDS certificate lifetime
-- Update only existing assigned RDS certificate roles
-- Avoid applying certificates to non-existing roles such as RD Gateway when not present
-- Preserve old certificates
-
-Supported RDS deployment roles can include:
-
-- RDWebAccess
-- RDRedirector
-- RDPublishing
-- RDGateway, when present
-
-## 🔑 Local RDP-Tcp Listener
-
-- Detect existing local RDP listener certificate
-- Show current listener thumbprint and expiry
-- Replace the RDP listener certificate only when an existing assigned listener certificate is detected
-- Skip listener replacement when no custom listener certificate exists
-- Preserve old certificates
+Old certificates are preserved to support administrator-managed recovery procedures.
 
 ---
 
@@ -235,94 +442,107 @@ Supported RDS deployment roles can include:
 
 This project intentionally avoids:
 
-- ❌ Hidden binaries
-- ❌ Obfuscated scripts
-- ❌ Forced telemetry
-- ❌ Opaque installers
-- ❌ Credential collection websites
+- Hidden binaries
+- Obfuscated scripts
+- Forced telemetry
+- Opaque installers
+- Credential collection websites
+- Unapproved infrastructure changes
 
-Infrastructure administrators should always be able to review and understand automation executed on production systems.
+Administrators should always be able to understand and review the automation executed on production systems.
 
 ---
 
-# 🛣️ Future Roadmap
+# 🛣️ Roadmap
 
-Planned future features:
+## Certificate Management
 
-- 🔄 Script version checking
-- ⬇️ Optional automatic update downloads
-- ♻️ Automated certificate renewal workflows
-- ☁️ DNS provider API integrations for automatic DNS-01 validation
-- 📅 Certificate expiration monitoring
-- 📊 HTML reporting
-- 🖥️ Multi-server orchestration
-- 📦 Centralized inventory reporting
-- 🌍 Public endpoint certificate validation
-- ⚖️ F5 / load balancer mismatch detection
-- ⏱️ Scheduled automation tasks
-- 📧 Email alerting
-- 🧪 TLS validation and reporting
-- 🩺 Infrastructure health checks
-- 🔁 Optional certificate cleanup assistant
+- Script version checking
+- Optional update downloads
+- DNS provider API integrations
+- Automated ACME renewal workflows
+- Scheduled certificate expiration monitoring
+- Email and webhook notifications
+- Persistent centralized certificate inventory
+- Public endpoint certificate validation
+- F5 and load balancer certificate mismatch detection
+- Expanded TLS validation
+- Optional certificate cleanup assistant
+- Controlled rollback workflows
+- Persistent deployment resume
+- Additional deployment validation
+
+## Infrastructure Automation
+
+- Active Directory health assessments
+- Exchange infrastructure health checks
+- Microsoft 365 administration
+- Hybrid identity management
+- Infrastructure reporting and auditing
+- Scheduled maintenance workflows
+- Additional PowerShell operational utilities
 
 ---
 
 # 💼 Enterprise Automation
 
-Maverick Infrastructure Automation is not limited to certificate management.
+Infrastructure Automation Toolkit is not limited to certificate management.
 
-The goal is broader operational automation for Microsoft infrastructure environments.
+The broader goal is to simplify Microsoft infrastructure operations through transparent, maintainable and administrator-friendly automation.
 
-We can help automate repetitive manual infrastructure workloads while keeping processes transparent, maintainable, and administrator-friendly.
+Typical use cases include:
 
-Examples include:
-
-- Reducing repetitive administrative tasks
-- Standardizing operational procedures
+- Reducing repetitive administration
+- Standardizing deployment procedures
 - Minimizing human error
-- Automating infrastructure maintenance
-- Simplifying complex operational workflows
-- Microsoft 365 administration
-- Certificate lifecycle management
-- Hybrid identity tasks
-- Reporting and auditing
-- Scheduled maintenance workflows
-- PowerShell operational tooling
+- Simplifying infrastructure maintenance
+- Managing certificate lifecycles
+- Auditing Microsoft environments
+- Automating hybrid infrastructure operations
+- Improving operational visibility
 
 ---
 
 # ⚠️ Disclaimer
 
-Always validate scripts in a non-production environment before applying changes to production systems.
+Always review and validate scripts in a non-production environment before applying changes to production infrastructure.
 
-The authors are not responsible for service interruption, data loss, or configuration issues caused by improper use.
+Administrators are responsible for verifying compatibility, permissions, backups, maintenance requirements and recovery procedures.
+
+This software is provided as-is, without warranty. The authors are not responsible for service interruptions, data loss or configuration issues resulting from its use.
 
 ---
 
 # 🤝 Contributions
 
-Suggestions, improvements, and feedback are welcome.
+Suggestions, improvements, bug reports and contributions are welcome.
+
+When reporting an issue, please include:
+
+- Toolkit version
+- Windows Server version
+- Affected Microsoft server role
+- Local or remote execution mode
+- Relevant error messages
+- Steps to reproduce the issue
+
+Remove sensitive infrastructure details, credentials and certificate private keys before sharing diagnostic information.
 
 ---
 
 # 👤 Author
 
-**Maverick Infrastructure Automation**  
+**Infrastructure Automation Toolkit**
+
 Created and maintained by **Ralph**
 
 ---
 
-# ☕ Support The Project
+# ☕ Support the Project
 
-If Maverick Infrastructure Automation helps simplify your operational workload or saves you time during deployments and maintenance, consider supporting the project.
+If this project simplifies your operational workload or saves you time during infrastructure deployments and maintenance, consider supporting its continued development.
 
-Your support helps improve:
-
-- New automation features
-- Enterprise integrations
-- Future tooling and maintenance
-
-### ❤️ Support Maverick Infrastructure Automation
+Your support helps fund new automation features, enterprise integrations, testing and ongoing maintenance.
 
 [![Support via PayPal](https://img.shields.io/badge/Support-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=HV9H8JQ6XHGZY)
 
@@ -330,4 +550,4 @@ Your support helps improve:
 
 # 📄 License
 
-This project is provided as-is for educational and operational use.
+Refer to the repository's LICENSE file for licensing terms.
