@@ -1,4 +1,5 @@
-﻿#requires -Version 5.1
+#Set-ExecutionPolicy Bypass -Scope Process -Force
+#requires -Version 5.1
 <#
 .SYNOPSIS
  Certificate Operations Toolkit 2.0.0 - discovery, planning, deployment and verification.
@@ -9,6 +10,7 @@
 #>
 [CmdletBinding()]
 param([string]$InventoryPath, [switch]$DiscoveryOnly, [switch]$SelfTest)
+cls
 $ErrorActionPreference = 'Stop'
 $Version = '2.0.0'
 $Root = $PSScriptRoot
