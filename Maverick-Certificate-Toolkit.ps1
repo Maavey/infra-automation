@@ -1,7 +1,7 @@
 #Set-ExecutionPolicy Bypass -Scope Process -Force
 cls
-$ScriptName = "Maverick Certificate Toolkit"
-$ScriptVersion = "1.0.5"
+$ScriptName = "Certificate Toolkit"
+$ScriptVersion = "1.0.6"
 $ScriptAuthor = "Maverick"
 $ExpiryWarningDays = 30
 
@@ -139,15 +139,20 @@ function Show-CertExpiryLegend {
 function Import-PfxToLocalMachineMy($PfxFile, $Password, $PreviewCert) {
     $existing = Get-LocalMachineCertByThumbprint $PreviewCert.Thumbprint
     if ($existing) {
+        Assert-TlsCertificate $existing
         WARN "Certificate already exists in LocalMachine\My. Reusing existing certificate."
         return $existing
     }
 
-    return Import-PfxCertificate `
+     $result = @(Import-PfxCertificate `
         -FilePath $PfxFile.FullName `
         -CertStoreLocation Cert:\LocalMachine\My `
         -Password $Password `
-        -Exportable
+        -Exportable -ErrorAction Stop)
+    $leaf = @($result | Where-Object {$_.Thumbprint -eq $PreviewCert.Thumbprint})
+    if ($leaf.Count -ne 1) { throw "Imported leaf certificate not uniquely identified" }
+    Assert-TlsCertificate $leaf[0]
+    return $leaf[0]
 }
 
 function Get-IisHttpsBindings {
@@ -192,14 +197,20 @@ function Get-NewPfxPreview {
 
     $pfxFile = Get-ChildItem -Path $folder -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension.ToLower() -in @(".pfx", ".p12") } |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
+        Sort-Object LastWriteTime -Descending
 
     if (-not $pfxFile) {
         ERR "No .pfx/.p12 file found beside script."
         exit
     }
 
+    $files = @($pfxFile)
+    if ($files.Count -gt 1) {
+        for ($i=0; $i -lt $files.Count; $i++) { Write-Host "$($i+1). $($files[$i].Name)" }
+        $choice = Read-Host "Select PFX number"
+        if ($choice -notmatch "^\d+$" -or [int]$choice -lt 1 -or [int]$choice -gt $files.Count) { throw "Invalid PFX selection" }
+        $pfxFile = $files[[int]$choice-1]
+    } else { $pfxFile = $files[0] }
     Write-Host "Using file: $($pfxFile.Name)"
     Write-Host "Full path : $($pfxFile.FullName)"
     Write-Host "Enter the PFX password. Type CANCEL to return/stop."
@@ -250,6 +261,7 @@ function Get-NewPfxPreview {
         exit
     }
 
+    Assert-TlsCertificate $preview
     return [PSCustomObject]@{
         File     = $pfxFile
         Password = $pfxPassword
@@ -372,48 +384,27 @@ function Get-IisMenuMinDays {
 
 function Get-AdfsMenuMinDays {
     try {
-        $dates = @()
-
-        if (Get-Command Get-AdfsSslCertificate -ErrorAction SilentlyContinue) {
-            $ssl = Get-AdfsSslCertificate -ErrorAction SilentlyContinue
-            if ($ssl.CertificateHash) {
-                $cert = Get-LocalMachineCertByThumbprint $ssl.CertificateHash
-                if ($cert -and $cert.NotAfter) { $dates += $cert.NotAfter }
-            }
+        $dates=@()
+        foreach ($binding in @(Get-AdfsSslCertificate -ErrorAction Stop)) {
+            $cert=Get-LocalMachineCertByThumbprint (Get-BindingThumb $binding)
+            if ($cert) { $dates += $cert.NotAfter }
         }
 
-        if (Get-Command Get-AdfsCertificate -ErrorAction SilentlyContinue) {
-            $svc = Get-AdfsCertificate -CertificateType Service-Communications -ErrorAction SilentlyContinue
-            if ($svc.Thumbprint) {
-                $cert = Get-LocalMachineCertByThumbprint $svc.Thumbprint
-                if ($cert -and $cert.NotAfter) { $dates += $cert.NotAfter }
-            }
-            elseif ($svc.NotAfter) {
-                $dates += $svc.NotAfter
-            }
-        }
-
+        $svc = Get-AdfsCertificate -CertificateType Service-Communications -ErrorAction Stop
+        foreach ($item in @($svc)) { if ($item.Certificate) { $dates += $item.Certificate.NotAfter } }
         return Get-MinDaysLeft $dates
     } catch { return $null }
 }
 
 function Get-WapMenuMinDays {
     try {
-        $dates = @()
-
-        if (Get-Command Get-WebApplicationProxySslCertificate -ErrorAction SilentlyContinue) {
-            $wap = Get-WebApplicationProxySslCertificate -ErrorAction SilentlyContinue
-
-            if ($wap.Thumbprint) {
-                $cert = Get-LocalMachineCertByThumbprint $wap.Thumbprint
-                if ($cert -and $cert.NotAfter) { $dates += $cert.NotAfter }
-            }
-            elseif ($wap.CertificateHash) {
-                $cert = Get-LocalMachineCertByThumbprint $wap.CertificateHash
-                if ($cert -and $cert.NotAfter) { $dates += $cert.NotAfter }
-            }
+        $dates=@()
+        foreach ($binding in @(Get-WebApplicationProxySslCertificate -ErrorAction Stop)) {
+            $cert=Get-LocalMachineCertByThumbprint (Get-BindingThumb $binding)
+            if ($cert) { $dates += $cert.NotAfter }
         }
 
+        try { foreach ($app in @(Get-WebApplicationProxyApplication -ErrorAction Stop)) { $cert=Get-LocalMachineCertByThumbprint $app.ExternalCertificateThumbprint; if ($cert) {$dates += $cert.NotAfter} } } catch { }
         return Get-MinDaysLeft $dates
     } catch { return $null }
 }
@@ -642,7 +633,7 @@ function Invoke-AdfsReplace {
     $ssl = Get-AdfsSslCertificate
     Write-Host "ADFS SSL certificate binding:"
     $ssl | Format-List
-    if ($ssl.CertificateHash) { Show-CertSummary "Resolved ADFS SSL certificate:" (Get-LocalMachineCertByThumbprint $ssl.CertificateHash) }
+    Show-SslBindings $ssl
 
     $svc = Get-AdfsCertificate -CertificateType Service-Communications
     Write-Host ""
@@ -652,14 +643,16 @@ function Invoke-AdfsReplace {
 
     SEC "ADFS Certificate Expiry Status"
     Show-CertExpiryLegend
-    if ($ssl.CertificateHash) {
-        Show-CertExpiryLine "ADFS SSL" (Get-LocalMachineCertByThumbprint $ssl.CertificateHash)
-    }
+    Show-SslBindings $ssl
     if ($svc.Thumbprint) {
         Show-CertExpiryLine "ADFS Service-Comm" (Get-LocalMachineCertByThumbprint $svc.Thumbprint)
     }
 
     $pfx = Get-NewPfxPreview
+    $fed = (Get-AdfsProperties -ErrorAction Stop).HostName
+    OK "Exact federation hostname: [$fed]"
+    Assert-CertName $fed $pfx
+    foreach ($binding in @($ssl)) { if ($binding.HostName -and $binding.HostName -ne "localhost") { Assert-CertName $binding.HostName $pfx } }
 
     SEC "Final Confirmation"
     Write-Host "This will IMPORT the PFX and update:"
@@ -676,9 +669,9 @@ function Invoke-AdfsReplace {
         $imported = Import-PfxToLocalMachineMy $pfx.File $pfx.Password $pfx.Cert
         OK "Certificate ready in LocalMachine\My: $($imported.Thumbprint)"
 
-        Set-AdfsCertificate -Thumbprint $imported.Thumbprint -CertificateType Service-Communications
-        Set-AdfsSslCertificate -Thumbprint $imported.Thumbprint
-        Restart-Service adfssrv -Force
+        Set-AdfsCertificate -Thumbprint $imported.Thumbprint -CertificateType Service-Communications -ErrorAction Stop
+        Set-AdfsSslCertificate -Thumbprint $imported.Thumbprint -ErrorAction Stop
+        Restart-Service adfssrv -Force -ErrorAction Stop
 
         OK "ADFS certificates updated and service restarted."
     } catch {
@@ -694,187 +687,170 @@ function Invoke-AdfsReplace {
 
     SEC "Final ADFS Certificate Expiry Status"
     Show-CertExpiryLegend
-    if ($finalAdfsSsl.CertificateHash) {
-        Show-CertExpiryLine "ADFS SSL" (Get-LocalMachineCertByThumbprint $finalAdfsSsl.CertificateHash)
-    }
+    Show-SslBindings $finalAdfsSsl
     if ($finalAdfsSvc.Thumbprint) {
         Show-CertExpiryLine "ADFS Service-Comm" (Get-LocalMachineCertByThumbprint $finalAdfsSvc.Thumbprint)
     }
+    if (@($finalAdfsSsl | Where-Object {(Get-BindingThumb $_) -ne $imported.Thumbprint}).Count -or !$finalAdfsSsl -or $finalAdfsSvc.Thumbprint -ne $imported.Thumbprint) { throw "AD FS certificate verification failed" }
+    Test-FederationHttps $fed
     WARN "Old certificates were NOT removed."
     OK "Completed."
 }
 
-function Invoke-WapReplace {
-    SEC "WAP Pre-Check"
+function Get-BindingThumb($Binding) {
+    if ($Binding.CertificateHash) { return [string]$Binding.CertificateHash }
+    return [string]$Binding.Thumbprint
+}
 
-    foreach ($cmd in @("Get-WebApplicationProxySslCertificate", "Set-WebApplicationProxySslCertificate", "Install-WebApplicationProxy")) {
-        if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
-            ERR "WAP cmdlet not found: $cmd"
-            exit
-        }
+function Show-SslBindings($Bindings) {
+    foreach ($b in @($Bindings)) {
+        Show-CertExpiryLine "$($b.HostName):$($b.PortNumber)" (Get-LocalMachineCertByThumbprint (Get-BindingThumb $b))
     }
-    OK "WAP cmdlets available."
+}
 
-    $hasIIS = $false
-    $targetIisBindings = @()
-    if (Get-Module -ListAvailable WebAdministration) {
-        Import-Module WebAdministration -ErrorAction SilentlyContinue
-        $hasIIS = $true
-        OK "IIS module also available on WAP server. IIS 443 bindings can also be updated."
-    } else {
-        WARN "IIS module not found on WAP server. IIS binding update will be skipped."
-    }
+function Assert-TlsCertificate($Cert) {
+    if (!$Cert -or !$Cert.HasPrivateKey -or $Cert.NotBefore -gt (Get-Date) -or $Cert.NotAfter -le (Get-Date)) { throw 'Certificate missing, outside validity period, or without private key.' }
+    $eku = @($Cert.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.37'})
+    if ($eku.Count -gt 0 -and !(@($eku[0].EnhancedKeyUsages | ForEach-Object {$_.Value}) -contains '1.3.6.1.5.5.7.3.1')) { throw 'Certificate lacks Server Authentication EKU.' }
+}
 
-    SEC "Current WAP Certificate"
-    $wapSsl = Get-WebApplicationProxySslCertificate
-    $wapSsl | Format-List
-    if ($wapSsl.Thumbprint) { Show-CertSummary "Resolved WAP SSL certificate:" (Get-LocalMachineCertByThumbprint $wapSsl.Thumbprint) }
-    elseif ($wapSsl.CertificateHash) { Show-CertSummary "Resolved WAP SSL certificate:" (Get-LocalMachineCertByThumbprint $wapSsl.CertificateHash) }
+function Assert-CertName($Name,$Pfx) {
+    if ([string]::IsNullOrWhiteSpace($Name) -or !(Test-Covered $Name $Pfx.Cert $Pfx.Sans)) { throw "Certificate does not cover $Name" }
+}
 
-    SEC "WAP Certificate Expiry Status"
-    Show-CertExpiryLegend
-    if ($wapSsl.Thumbprint) {
-        Show-CertExpiryLine "WAP SSL" (Get-LocalMachineCertByThumbprint $wapSsl.Thumbprint)
-    }
-    elseif ($wapSsl.CertificateHash) {
-        Show-CertExpiryLine "WAP SSL" (Get-LocalMachineCertByThumbprint $wapSsl.CertificateHash)
-    }
-
-    if ($hasIIS) {
-        SEC "Current IIS Certificates On WAP"
-        $httpsBindings = @(Get-IisHttpsBindings)
-        if ($httpsBindings.Count -gt 0) {
-            $httpsBindings | Select-Object SiteName, BindingInfo, Port, HostName, Thumbprint, Expires | Format-Table -AutoSize
-
-            SEC "WAP Local IIS Certificate Expiry Status"
-            Show-CertExpiryLegend
-            foreach ($b in $httpsBindings) {
-                Show-CertExpiryLine "IIS $($b.SiteName) :$($b.Port)" $b.Cert
-            }
-
-            $targetIisBindings = @($httpsBindings | Where-Object { $_.Port -eq "443" })
-            $skipped = @($httpsBindings | Where-Object { $_.Port -ne "443" })
-            if ($skipped.Count -gt 0) {
-                WARN "Skipping non-443 HTTPS bindings. These will NOT be changed:"
-                $skipped | Select-Object SiteName, BindingInfo, Port, HostName, Thumbprint, Expires | Format-Table -AutoSize
-            }
-        } else {
-            WARN "No IIS HTTPS bindings found on WAP server."
-        }
-    }
-
-    $pfx = Get-NewPfxPreview
-
-    if ($targetIisBindings.Count -gt 0) {
-        SEC "WAP IIS 443 Coverage Check"
-        $requiredNames = $targetIisBindings.HostName |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            Sort-Object -Unique
-
-        $missing = @()
-        foreach ($name in $requiredNames) {
-            if (Test-Covered $name $pfx.Cert $pfx.Sans) { OK $name }
-            else { ERR "$name missing"; $missing += $name }
-        }
-
-        if ($missing.Count -gt 0) {
-            ERR "New certificate does not cover all WAP IIS 443 binding hostnames. Stop."
-            exit
-        }
-    }
-
-    SEC "Detect Federation Service Name"
-    $detectedFedName = $null
-    if (Get-Command Get-WebApplicationProxyConfiguration -ErrorAction SilentlyContinue) {
-        $wapConfig = Get-WebApplicationProxyConfiguration -ErrorAction SilentlyContinue
-        $detectedFedName = $wapConfig.FederationServiceName
-    }
-
-    if ($detectedFedName) {
-        Write-Host "Detected Federation Service Name: $detectedFedName"
-        $fedNameInput = Read-Host "Press ENTER to use detected value, or type another Federation Service Name"
-        if ([string]::IsNullOrWhiteSpace($fedNameInput)) { $fedName = $detectedFedName }
-        else { $fedName = $fedNameInput.Trim() }
-    } else {
-        $fedName = Read-Host "Enter Federation Service Name"
-    }
-
-    if ([string]::IsNullOrWhiteSpace($fedName)) {
-        ERR "Federation Service Name cannot be blank."
-        exit
-    }
-
-    SEC "Final Confirmation"
-    Write-Host "This will IMPORT the PFX and:"
-    Write-Host "1. Set the Web Application Proxy SSL certificate"
-    Write-Host "2. Reinitialize WAP trust using Federation Service Name: $fedName"
-    Write-Host "3. Restart the Web Application Proxy service"
-    if ($targetIisBindings.Count -gt 0) {
-        Write-Host "4. Replace local IIS HTTPS binding certificates on port 443 ONLY"
-        Write-Host "5. Run iisreset"
-    }
-    Write-Host "Old certificates will NOT be removed."
-    $confirm = Read-Host "Type APPLY to import and assign"
-    if ($confirm -ne "APPLY") { WARN "Cancelled. No changes made."; exit }
-
-    Require-AdministratorForApply
-
+function Test-FederationHttps($Name) {
+    SEC 'Federation connectivity (DNS, TCP, TLS, HTTP)'
+    $addresses = [Net.Dns]::GetHostAddresses($Name)
+    if (!$addresses) { throw "No address resolved for $Name" }
+    Write-Host "$Name -> $($addresses -join ', ')"
+    $oldProtocol = [Net.ServicePointManager]::SecurityProtocol
     try {
-        $imported = Import-PfxToLocalMachineMy $pfx.File $pfx.Password $pfx.Cert
-        OK "Certificate ready in LocalMachine\My: $($imported.Thumbprint)"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $request = [Net.HttpWebRequest]::Create("https://$Name/FederationMetadata/2007-06/FederationMetadata.xml")
+        $request.Proxy = $null
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 15000
+        $response = $request.GetResponse()
+        try { if ([int]$response.StatusCode -ne 200) { throw "Unexpected metadata status: $($response.StatusCode)" } } finally { $response.Close() }
+        OK 'Federation metadata HTTPS returned 200 (not an authentication test).'
+    } finally { [Net.ServicePointManager]::SecurityProtocol = $oldProtocol }
+}
 
-        Set-WebApplicationProxySslCertificate -Thumbprint $imported.Thumbprint
-        OK "WAP SSL certificate assigned."
-
-        if ($targetIisBindings.Count -gt 0) {
-            SEC "Update Local IIS 443 Bindings On WAP"
-            foreach ($b in $targetIisBindings) {
-                $b.Binding.RemoveSslCertificate()
-                $b.Binding.AddSslCertificate($imported.Thumbprint, "My")
-                OK "Updated IIS 443 binding: $($b.SiteName) / $($b.BindingInfo)"
-            }
-            SEC "IIS Reset"
-            iisreset
-        }
-
-        SEC "WAP Trust Reinitialization"
-        Install-WebApplicationProxy -CertificateThumbprint $imported.Thumbprint -FederationServiceName $fedName
-
-        SEC "Restart WAP Service"
-        Restart-Service "appproxysvc" -Force
-
-        OK "WAP trust reinitialized and Web Application Proxy service restarted."
-    } catch {
-        ERR "WAP update/reinitialization failed: $($_.Exception.Message)"
-        exit
+function Get-WapFederationName($Config,$Bindings) {
+    if ($Config -and $Config.ADFSUrl) {
+        $u = [uri]$Config.ADFSUrl
+        if ($u.IsAbsoluteUri -and $u.Scheme -eq 'https') { return $u.Host }
     }
+    # Use the exact configured SNI name, not an OCR or typed guess.
+    $names = @($Bindings | Where-Object { $_.HostName -and $_.HostName -ne 'localhost' -and $_.HostName -notlike 'enterpriseregistration.*' -and $_.HostName -notlike 'certauth.*' } | ForEach-Object {$_.HostName} | Sort-Object -Unique)
+    if ($names.Count -eq 1) { WARN 'Federation name inferred from local SSL bindings because configuration could not be read.'; return $names[0] }
+    throw 'Federation name ambiguous. Obtain exact (Get-AdfsProperties).HostName on AD FS; restore configuration or investigate bindings before continuing.'
+}
 
-    SEC "Final WAP Verification"
-    $finalWapSsl = Get-WebApplicationProxySslCertificate
-    $finalWapSsl | Format-List
+function Save-WapSnapshot($Bindings,$Config,$Apps) {
+    $dir = Join-Path $env:ProgramData ('MaverickCertificateToolkit\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+    [pscustomobject]@{Computer=$env:COMPUTERNAME; Date=Get-Date; Bindings=@($Bindings); Configuration=$Config; Applications=@($Apps)} | Export-Clixml (Join-Path $dir 'WAP-before.xml') -ErrorAction Stop
+    OK "Configuration snapshot saved: $dir (reference for manual rollback, not a trust backup)."
+}
 
-    SEC "Final WAP Certificate Expiry Status"
-    Show-CertExpiryLegend
-    if ($finalWapSsl.Thumbprint) {
-        Show-CertExpiryLine "WAP SSL" (Get-LocalMachineCertByThumbprint $finalWapSsl.Thumbprint)
+function Invoke-WapReplace {
+    SEC 'WAP Certificate Management'
+    Require-AdministratorForApply
+    foreach ($cmd in @('Get-WebApplicationProxySslCertificate','Set-WebApplicationProxySslCertificate','Get-WebApplicationProxyConfiguration','Get-WebApplicationProxyApplication','Set-WebApplicationProxyApplication','Install-WebApplicationProxy')) {
+        if (!(Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Missing WAP cmdlet: $cmd" }
     }
-    elseif ($finalWapSsl.CertificateHash) {
-        Show-CertExpiryLine "WAP SSL" (Get-LocalMachineCertByThumbprint $finalWapSsl.CertificateHash)
+    $bindings = @(Get-WebApplicationProxySslCertificate -ErrorAction Stop)
+    if (!$bindings.Count) { throw 'No WAP SSL bindings found.' }
+    $bindings | Format-Table -AutoSize
+    Show-SslBindings $bindings
+    $config = $null; $apps = @(); $healthy = $false
+    $svc = Get-Service appproxysvc -ErrorAction Stop
+    Write-Host "WAP service: $($svc.Status)"
+    try {
+        $config = Get-WebApplicationProxyConfiguration -ErrorAction Stop
+        $apps = @(Get-WebApplicationProxyApplication -ErrorAction Stop)
+        $healthy = ($svc.Status -eq 'Running' -and $null -ne $config)
+    } catch { WARN "WAP configuration unavailable: $($_.Exception.Message)" }
+    $fed = Get-WapFederationName $config $bindings
+    OK "Federation hostname: [$fed]"
+    foreach ($app in $apps) { Show-CertExpiryLine "$($app.Name) [$($app.ExternalUrl)]" (Get-LocalMachineCertByThumbprint $app.ExternalCertificateThumbprint) }
+    try { Test-FederationHttps $fed } catch { ERR "Federation HTTPS failed: $($_.Exception.Message)"; WARN 'Verify exact federation hostname, hosts/DNS, endpoint IP and certificate validity on AD FS. No automatic network or TLS changes.'; return }
+    Write-Host '1. Renew federation SSL and selected published applications'
+    Write-Host '2. Renew selected published applications only'
+    Write-Host '3. Repair proxy trust, then optionally renew published applications'
+    Write-Host '4. Status only / exit'
+    $mode = Read-Host 'Select operation'
+    if ($mode -notin @('1','2','3')) { return }
+    if (!$healthy -and $mode -ne '3') { WARN 'WAP is not healthy. Use explicit trust repair after reviewing errors.'; return }
+    $pfx = Get-NewPfxPreview
+    Assert-TlsCertificate $pfx.Cert
+    if ($mode -ne '2') {
+        Assert-CertName $fed $pfx
+        foreach ($b in $bindings) { if ($b.HostName -and $b.HostName -ne 'localhost') { Assert-CertName $b.HostName $pfx } }
     }
-
-    if ($hasIIS) {
-        SEC "Final IIS Verification On WAP"
-        $finalWapIisBindings = @(Get-IisHttpsBindings)
-        $finalWapIisBindings | Select-Object SiteName, BindingInfo, Port, HostName, Thumbprint, Expires | Format-Table -AutoSize
-
-        SEC "Final WAP Local IIS Certificate Expiry Status"
-        Show-CertExpiryLegend
-        foreach ($b in $finalWapIisBindings) {
-            Show-CertExpiryLine "IIS $($b.SiteName) :$($b.Port)" $b.Cert
-        }
+    Save-WapSnapshot $bindings $config $apps
+    $new = $pfx.Cert.Thumbprint
+    $selected = @()
+    if ($mode -ne '3') { $selected = @(Select-WapApplications $apps $pfx) }
+    if ($mode -eq '2' -and !$selected.Count) { WARN 'No applications selected.'; return }
+    Write-Host "New certificate: $new"
+    if ($mode -eq '3') { WARN 'Trust repair modifies federation proxy trust. Existing applications will be re-read after repair. Use an AD FS local administrator account (DOMAIN\user).'; $cred=Get-Credential -Message 'AD FS administrator credentials'; if (!$cred) { return } }
+    if ((Read-Host 'Type APPLY to continue') -cne 'APPLY') { return }
+    $imported = Import-PfxToLocalMachineMy $pfx.File $pfx.Password $pfx.Cert
+    Assert-TlsCertificate $imported
+    if (!$imported.Verify()) { throw 'Installed certificate chain verification failed. Check CA chain and revocation connectivity. No bindings changed.' }
+    if ($mode -eq '3') {
+        Install-WebApplicationProxy -FederationServiceName $fed -CertificateThumbprint $new -FederationServiceTrustCredential $cred -ErrorAction Stop
+        $config = Get-WebApplicationProxyConfiguration -ErrorAction Stop
+        if ((Get-Service appproxysvc).Status -ne 'Running') { throw 'WAP service is not running after trust repair.' }
+        $apps = @(Get-WebApplicationProxyApplication -ErrorAction Stop)
+        Save-WapSnapshot @(Get-WebApplicationProxySslCertificate -ErrorAction Stop) $config $apps
+        $selected = @(Select-WapApplications $apps $pfx)
+        if ($selected.Count -and (Read-Host 'Type APPLY to renew selected applications') -cne 'APPLY') { $selected=@(); WARN 'Application changes skipped.' }
+    } elseif ($mode -eq '1') {
+        if (@($bindings | Where-Object {(Get-BindingThumb $_) -ne $new}).Count) { Set-WebApplicationProxySslCertificate -Thumbprint $new -ErrorAction Stop }
     }
-    WARN "Old certificates were NOT removed."
-    OK "Completed."
+    foreach ($app in $selected) {
+        Set-WebApplicationProxyApplication -ID $app.ID -ExternalCertificateThumbprint $new -ErrorAction Stop
+        OK "Updated $($app.Name)"
+    }
+    SEC 'Final WAP verification'
+    $finalBindings = @(Get-WebApplicationProxySslCertificate -ErrorAction Stop)
+    Show-SslBindings $finalBindings
+    if ($mode -ne '2' -and (!$finalBindings.Count -or @($finalBindings | Where-Object {(Get-BindingThumb $_) -ne $new}).Count)) { throw 'Federation SSL binding verification failed.' }
+    $finalConfig = Get-WebApplicationProxyConfiguration -ErrorAction Stop
+    if (!$finalConfig -or (Get-Service appproxysvc).Status -ne 'Running') { throw 'WAP configuration/service verification failed.' }
+    $finalApps = @(Get-WebApplicationProxyApplication -ErrorAction Stop)
+    foreach ($app in $selected) {
+        $actual = @($finalApps | Where-Object {$_.ID -eq $app.ID})
+        if ($actual.Count -ne 1 -or $actual[0].ExternalCertificateThumbprint -ne $new) { throw "Application verification failed: $($app.Name)" }
+    }
+    $finalApps | Format-Table Name,ExternalUrl,ExternalCertificateThumbprint -AutoSize
+    foreach ($app in $finalApps) { Show-CertExpiryLine $app.Name (Get-LocalMachineCertByThumbprint $app.ExternalCertificateThumbprint) }
+    OK 'Selected configuration changes verified.'
+    WARN 'External OWA login, Outlook/mobile synchronization and other application authentication still require real client tests. Old certificates retained.'
+}
+
+function Select-WapApplications($Apps,$Pfx) {
+    $eligible = @()
+    foreach ($app in @($Apps)) {
+        if (!$app.ExternalUrl -or !$app.ExternalCertificateThumbprint) { continue }
+        $url = [uri]$app.ExternalUrl
+        if ($url.Scheme -ne 'https') { continue }
+        if ($app.ExternalCertificateThumbprint -eq $Pfx.Cert.Thumbprint) { OK "$($app.Name) already updated"; continue }
+        if (!(Test-Covered $url.Host $Pfx.Cert $Pfx.Sans)) { WARN "Skipping $($app.Name): new certificate does not cover $($url.Host)"; continue }
+        $eligible += $app
+    }
+    if (!$eligible.Count) { return }
+    SEC 'Published applications eligible for renewal'
+    for ($i=0; $i -lt $eligible.Count; $i++) { Write-Host "$($i+1). $($eligible[$i].Name) | $($eligible[$i].ExternalUrl) | $($eligible[$i].ExternalCertificateThumbprint)" }
+    $choice = Read-Host 'Enter ALL, comma-separated application numbers, or ENTER to skip'
+    if ($choice -eq 'ALL') { return $eligible }
+    if ([string]::IsNullOrWhiteSpace($choice)) { return }
+    $indices = @($choice -split ',' | ForEach-Object {$_.Trim()} | Sort-Object -Unique)
+    foreach ($index in $indices) { if ($index -notmatch '^\d+$' -or [int]$index -lt 1 -or [int]$index -gt $eligible.Count) { throw "Invalid application selection: $index" } }
+    foreach ($index in $indices) { $eligible[[int]$index-1] }
 }
 
 function Invoke-ExchangeReplace {
@@ -1368,6 +1344,8 @@ Write-Host "Place the NEW .pfx/.p12 certificate in the SAME folder as this scrip
 Write-Host "Old certificates are NOT removed automatically." -ForegroundColor DarkGray
 Write-Host ""
 
+$ErrorActionPreference = "Stop"
+try {
 $role = Select-Role
 
 switch ($role) {
@@ -1377,3 +1355,4 @@ switch ($role) {
     "EXCHANGE" { Invoke-ExchangeReplace }
     "RDS"      { Invoke-RdsReplace }
 }
+} catch { ERR "Operation failed or partially completed: $($_.Exception.Message)"; WARN "Review actual bindings before retrying. No automatic rollback performed."; exit 1 }
